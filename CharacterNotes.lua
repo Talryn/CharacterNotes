@@ -288,10 +288,6 @@ function CharacterNotes:OnInitialize()
         self:CreateCharNoteTooltip()
     end
 
-    -- Hook any new temporary windows
-    self:SecureHook("FCF_SetTemporaryWindowType")
-    self:SecureHook("FCF_Close")
-
     self:EnableInterfaceModifications()
 end
 
@@ -343,18 +339,6 @@ function CharacterNotes:CreateCharNoteTooltip()
     closebutton:SetScript("OnClick", function(self)
         _G.HideUIPanel(CharNoteTooltip)
     end)
-end
-
-function CharacterNotes:FCF_SetTemporaryWindowType(chatFrame, chatType, chatTarget)
-    if chatFrame and not self:IsHooked(chatFrame, "AddMessage") then
-        self:RawHook(chatFrame, "AddMessage", true)
-    end
-end
-
-function CharacterNotes:FCF_Close(frame, fallback)
-    if frame and self:IsHooked(frame, "AddMessage") then
-        self:Unhook(frame, "AddMessage")
-    end
 end
 
 function CharacterNotes:SetNoteHandler(input)
@@ -1656,23 +1640,63 @@ function CharacterNotes:DisplayNote(name, type)
     end
 end
 
-function CharacterNotes:HookChatFrames()
-    for i = 1, _G.NUM_CHAT_WINDOWS do
-        local chatFrame = _G["ChatFrame" .. i]
-        if chatFrame ~= _G.COMBATLOG then
-            if not self:IsHooked(chatFrame, "AddMessage") then
-                self:RawHook(chatFrame, "AddMessage", true)
-            end
+local chatChannels = {
+    "CHAT_MSG_CHANNEL",
+    "CHAT_MSG_SAY",
+    "CHAT_MSG_YELL",
+    "CHAT_MSG_WHISPER",
+    "CHAT_MSG_WHISPER_INFORM",
+    "CHAT_MSG_GUILD",
+    "CHAT_MSG_OFFICER",
+    "CHAT_MSG_PARTY",
+    "CHAT_MSG_PARTY_LEADER",
+    "CHAT_MSG_RAID",
+    "CHAT_MSG_RAID_LEADER",
+    "CHAT_MSG_INSTANCE_CHAT",
+    "CHAT_MSG_INSTANCE_CHAT_LEADER",
+    "CHAT_MSG_BATTLEGROUND",
+    "CHAT_MSG_BATTLEGROUND_LEADER",
+    "CHAT_MSG_DND",
+    "CHAT_MSG_EMOTE",
+}
+
+local function AddNoteForChat(message, name)
+    if name and #name > 0 then
+        local note, nameFound = NotesDB:GetNote(name)
+        if note and #note > 0 then
+            local messageFmt = "%s %s"
+            return messageFmt:format(CharacterNotes:CreateNoteLink(nameFound, "note"), message)
         end
     end
+
+    return message
+end
+
+local function chatFilter(frame, event, msg, author, ...)
+    if not addon.db.profile.noteLinksInChat then return end
+    if addon.canaccessvalue(msg) and msg and _G.type(msg) == "string" and
+        addon.canaccessvalue(author) and author and _G.type(author) == "string" then
+        -- If no charnotes are present then insert one.
+        -- if event and event:find("INFORM") and addon.db.profile.debug then
+        --     CharacterNotes:Print(msg .. " " .. author)
+        -- end
+        if msg:find("|Hcharnote:") == nil then
+            msg = AddNoteForChat(msg, author)
+        end
+    end
+    return false, msg, author, ...
+end
+
+function CharacterNotes:HookChatFrames()
+    for _, channelName in ipairs(chatChannels) do
+        ChatFrame_AddMessageEventFilter(channelName, chatFilter)
+    end
+
 end
 
 function CharacterNotes:UnhookChatFrames()
-    for i = 1, _G.NUM_CHAT_WINDOWS do
-        local chatFrame = _G["ChatFrame" .. i]
-        if chatFrame ~= _G.COMBATLOG then
-            self:Unhook(chatFrame, "AddMessage")
-        end
+    for _, channelName in ipairs(chatChannels) do
+        ChatFrame_RemoveMessageEventFilter(channelName, chatFilter)
     end
 end
 
@@ -1682,29 +1706,8 @@ function CharacterNotes:CreateNoteLink(name, text)
     return noteLinkFmt:format(GetRatingColor(rating), name, text)
 end
 
-local function AddNoteForChat(message, name)
-    if name and #name > 0 then
-        local note, nameFound = NotesDB:GetNote(name)
-        if note and #note > 0 then
-            local messageFmt = "%s %s"
-            return messageFmt:format(message, CharacterNotes:CreateNoteLink(nameFound, "note"))
-        end
-    end
-
-    return message
-end
-
-function CharacterNotes:AddMessage(frame, text, r, g, b, id, ...)
-    if addon.canaccessvalue(text) and text and _G.type(text) == "string" and self.db.profile.noteLinksInChat == true then
-        -- If no charnotes are present then insert one.
-        if text:find("|Hcharnote:") == nil then
-            text = text:gsub("(|Hplayer:([^:]+).-|h.-|h)", AddNoteForChat)
-        end
-    end
-    return self.hooks[frame].AddMessage(frame, text, r, g, b, id, ...)
-end
-
 function CharacterNotes:CHAT_MSG_SYSTEM(event, message)
+    if C_ChatInfo.InChatMessagingLockdown() then return end
     if not addon.canaccessvalue(message) then return end
 
     local name, type
@@ -1841,7 +1844,7 @@ end
 
 function CharacterNotes:SetRestrictedState(restricted)
     addon.restricted = restricted
-    if self.db.profile.debug then self:Print("Restrictions " .. _G.tostring(addon.restricted)) end
+    --if self.db.profile.debug then self:Print("Restrictions " .. _G.tostring(addon.restricted)) end
 end
 
 function CharacterNotes:CheckRestrictedState()
