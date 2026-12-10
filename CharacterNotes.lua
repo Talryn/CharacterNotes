@@ -1677,9 +1677,6 @@ local function chatFilter(frame, event, msg, author, ...)
     if addon.canaccessvalue(msg) and msg and _G.type(msg) == "string" and
         addon.canaccessvalue(author) and author and _G.type(author) == "string" then
         -- If no charnotes are present then insert one.
-        -- if event and event:find("INFORM") and addon.db.profile.debug then
-        --     CharacterNotes:Print(msg .. " " .. author)
-        -- end
         if msg:find("|Hcharnote:") == nil then
             msg = AddNoteForChat(msg, author)
         end
@@ -1691,7 +1688,6 @@ function CharacterNotes:HookChatFrames()
     for _, channelName in ipairs(chatChannels) do
         ChatFrame_AddMessageEventFilter(channelName, chatFilter)
     end
-
 end
 
 function CharacterNotes:UnhookChatFrames()
@@ -1707,7 +1703,6 @@ function CharacterNotes:CreateNoteLink(name, text)
 end
 
 function CharacterNotes:CHAT_MSG_SYSTEM(event, message)
-    if C_ChatInfo.InChatMessagingLockdown() then return end
     if not addon.canaccessvalue(message) then return end
 
     local name, type
